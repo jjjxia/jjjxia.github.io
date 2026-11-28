@@ -1,0 +1,394 @@
+---
+title: "Bit-Order Recovery in Gate-Level Netlists from Partial Placements and Bootstrapped Anchors"
+date: 2026-11-28
+permalink: /posts/bit-order-recovery-lanes/
+excerpt: "Lanes recovers the bit order of registers in gate-level netlists by keeping partial placements instead of an all-or-nothing state."
+comments: false
+share: false
+related: false
+read_time: false
+tags:
+  - hardware reverse engineering
+  - netlists
+  - formal methods
+---
+
+<style>
+.lanes {
+  --l-accent: #167d92;
+  --l-accent-soft: rgba(22, 125, 146, 0.1);
+  --l-warn: #c4571e;
+  --l-warn-soft: rgba(224, 126, 52, 0.28);
+  --l-blue-soft: rgba(80, 100, 220, 0.18);
+  --l-surface: rgba(122, 130, 136, 0.07);
+  --l-line: rgba(122, 130, 136, 0.3);
+  --l-muted: rgba(122, 130, 136, 1);
+}
+.lanes h2 { margin-top: 2.6rem; padding-bottom: 0.3rem; border-bottom: 1px solid var(--l-line); }
+.lanes h3 { margin-top: 1.8rem; }
+.lanes .smallcaps { font-variant: small-caps; letter-spacing: 0.02em; }
+.lanes .abstract {
+  padding: 1rem 1.25rem; border-left: 3px solid var(--l-accent);
+  background: var(--l-surface); border-radius: 0 0.6rem 0.6rem 0;
+}
+.lanes .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.9rem; margin: 1.6rem 0; }
+.lanes .stat { padding: 1rem 1.1rem; border: 1px solid var(--l-line); border-radius: 0.7rem; background: var(--l-surface); }
+.lanes .stat .big { font-size: 2rem; font-weight: 700; line-height: 1.1; color: var(--l-accent); }
+.lanes .stat .vs { font-size: 0.85rem; color: var(--l-muted); margin-top: 0.15rem; }
+.lanes .stat .what { font-size: 0.85rem; margin-top: 0.55rem; line-height: 1.4; }
+.lanes figure { margin: 1.8rem 0; }
+.lanes figcaption { font-size: 0.82rem; color: var(--l-muted); line-height: 1.5; margin-top: 0.6rem; }
+.lanes .panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; }
+.lanes .panel { border: 1px solid var(--l-line); border-radius: 0.7rem; padding: 0.8rem 0.8rem 0.9rem; background: var(--l-surface); }
+.lanes .panel .ptitle { font-size: 0.78rem; font-weight: 600; margin-bottom: 0.6rem; }
+.lanes .panel .pnote { font-size: 0.72rem; margin-top: 0.55rem; color: var(--l-muted); line-height: 1.35; }
+.lanes .panel .pnote.bad { color: var(--l-warn); }
+.lanes .row { display: grid; grid-template-columns: 2.2rem repeat(6, 1fr); gap: 3px; margin-bottom: 4px; align-items: center; }
+.lanes .row .lbl { font-size: 0.68rem; color: var(--l-muted); text-align: right; padding-right: 0.25rem; }
+.lanes .c { height: 1.55rem; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; border: 1px solid var(--l-line); border-radius: 3px; }
+.lanes .c.e { border-color: transparent; }
+.lanes .c.k { background: var(--l-blue-soft); border-color: rgba(80, 100, 220, 0.5); }
+.lanes .c.n { background: var(--l-warn-soft); border-color: var(--l-warn); }
+.lanes .c.g { color: var(--l-muted); }
+.lanes .c.q { color: var(--l-muted); }
+.lanes .legend { display: flex; gap: 1rem; flex-wrap: wrap; font-size: 0.75rem; margin-top: 0.7rem; color: var(--l-muted); }
+.lanes .legend span::before { content: ""; display: inline-block; width: 0.8rem; height: 0.8rem; margin-right: 0.35rem; border-radius: 3px; vertical-align: -0.1rem; border: 1px solid var(--l-line); }
+.lanes .legend .lk::before { background: var(--l-blue-soft); border-color: rgba(80, 100, 220, 0.5); }
+.lanes .legend .ln::before { background: var(--l-warn-soft); border-color: var(--l-warn); }
+.lanes .tablewrap { overflow-x: auto; margin: 1rem 0; }
+.lanes table { width: 100%; border-collapse: collapse; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.lanes th, .lanes td { padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--l-line); text-align: right; white-space: nowrap; }
+.lanes th:first-child, .lanes td:first-child { text-align: left; white-space: normal; }
+.lanes thead th { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--l-muted); border-bottom: 2px solid var(--l-line); }
+.lanes tr.sub td:first-child { padding-left: 1.6rem; }
+.lanes tr.sep td { border-top: 2px solid var(--l-line); }
+.lanes td.best { font-weight: 700; color: var(--l-accent); background: var(--l-accent-soft); }
+.lanes td small { color: var(--l-muted); }
+.lanes .bars { margin: 1.2rem 0; }
+.lanes .bgroup { margin-bottom: 1.3rem; }
+.lanes .bgroup h4 { margin: 0 0 0.5rem; font-size: 0.85rem; }
+.lanes .bar { display: grid; grid-template-columns: 4.2rem 1fr 3.2rem; gap: 0.6rem; align-items: center; margin-bottom: 0.3rem; font-size: 0.8rem; }
+.lanes .bar .track { height: 0.95rem; background: var(--l-surface); border-radius: 999px; overflow: hidden; }
+.lanes .bar .fill { height: 100%; border-radius: 999px; background: var(--l-muted); }
+.lanes .bar.ours .fill { background: var(--l-accent); }
+.lanes .bar .val { text-align: right; font-variant-numeric: tabular-nums; }
+.lanes .callout { padding: 0.9rem 1.1rem; border: 1px solid var(--l-line); border-radius: 0.7rem; background: var(--l-surface); margin: 1.2rem 0; }
+.lanes .callout b:first-child { color: var(--l-accent); }
+.lanes ol.refs { font-size: 0.82rem; line-height: 1.5; padding-left: 1.3rem; }
+.lanes ol.refs li { margin-bottom: 0.45rem; }
+.lanes .eq { text-align: center; margin: 1rem 0; overflow-x: auto; }
+</style>
+
+<div class="lanes">
+
+<div class="abstract">
+<strong>Abstract.</strong> After the flip-flops of a gate-level netlist are grouped into registers, the order of the bits inside each register is still unknown. HAL's bit-order propagation, the only automated method with reported accuracy, copies orders from known structures such as adders and memories, and accepts a register only when <em>all</em> of its bits receive consistent indices. We show that this all-or-nothing rule and the dependence on arithmetic anchors explain most of what it leaves unordered. Our method, <span class="smallcaps">Lanes</span>, keeps partial orders, defined up to translation, and combines them by majority over all neighbouring registers; counters and one-directional Boolean influence supply further anchors.
+</div>
+
+<div class="stats">
+  <div class="stat">
+    <div class="big">82.3%</div>
+    <div class="vs">vs. 76.2% for HAL</div>
+    <div class="what">of the 2,218 unknown registers on HAL's benchmark, ordered correctly with the authors' anchors.</div>
+  </div>
+  <div class="stat">
+    <div class="big">25.4%</div>
+    <div class="vs">vs. 8.9% for HAL</div>
+    <div class="what">when memory primitives are the only anchors.</div>
+  </div>
+  <div class="stat">
+    <div class="big">35.1%</div>
+    <div class="vs">at 99.7% precision; HAL: 0</div>
+    <div class="what">on 221 further designs with no anchor from module identification.</div>
+  </div>
+</div>
+
+<h2>1. The problem</h2>
+
+<p>Netlist reverse engineering turns a sea of gates into word-level structures and then into an algorithm. Grouping flip-flops into registers is well studied; <strong>ordering the bits inside a register is not</strong>, although the order is what makes a register a <em>number</em>. Klix et al. name the loss of bit orders as one of six challenges in their case study of the FPGA in the iPhone 7 Taptic Engine: before they could simulate the netlist at word level, they had to recover the order of every recovered word.</p>
+
+<p>Earlier word-recovery work orders a word only where it enters an arithmetic block, reading the index from the position along the carry chain. Registers that only feed multiplexers, other registers or bitwise logic stay unordered. HAL's bit-order propagation carries orders further and is the only automated method we found that reports bit-order accuracy: it starts from structures whose order is known (adders, counters, memories, indexed ports) and copies their indices along combinational paths to the registers they reach. A register is accepted only when every bit has a consistent index, and accepted registers serve as anchors in the next round.</p>
+
+<p>We reproduced the method on the authors' 14 netlists and attributed every register it leaves unordered. Most are not short of evidence. They fall into two classes:</p>
+
+<ul>
+  <li><strong>Inconsistent registers</strong>: every bit has candidate indices, but they do not agree.</li>
+  <li><strong>Unknown islands</strong>: registers that only reach other unordered registers.</li>
+</ul>
+
+<p>Both are consequences of the all-or-nothing rule. A second dependence is on anchors: with memory primitives as the only anchors, HAL's share of correct orders drops from 76.2% to 8.9%.</p>
+
+<h2>2. How HAL works</h2>
+
+<p>Register recovery partitions the flip-flops of a netlist into <em>groups</em> meant to hold one word each. A group has two pin groups: the nets entering its flip-flops (<em>D</em>) and the nets leaving them (<em>Q</em>). A <em>bit order</em> of a pin group with nets <em>N</em>, |<em>N</em>| = <em>n</em>, is a bijection \(o : N \to \{0, \dots, n-1\}\). Some pin groups have a known order; we call them <em>anchors</em>. The task is to order every other pin group, and an order is correct if it equals the ground-truth order, direction included.</p>
+
+<p>Let \(K\) be the set of ordered pin groups with their indices \(\mathrm{idx}_A\). For a net \(u\) of an unordered group \(G\), HAL traverses combinational logic (backward from <em>D</em>, forward from <em>Q</em>) up to module pins and collects the candidates</p>
+
+<div class="eq">\[ C(u) = \{(A, \mathrm{idx}_A(v)) : v \in A \in K \text{ is reached from } u\}. \]</div>
+
+<p><em>Reduction</em> drops an index that one source offers to several nets of \(G\). <em>Consensus</em> looks for one offset \(\delta_A\) per source such that \(i + \delta_A\) agrees on every net, and otherwise takes a per-net majority. The result \(o_G\) is accepted only if it is well formed:</p>
+
+<div class="eq">\[ \mathrm{WF}(o_G) \iff o_G \text{ is defined on all of } N_G,\ \text{injective, and its image is an interval.} \]</div>
+
+<div class="callout"><b>The catch.</b> The state of a group is binary: unknown, or completely ordered. A group that learns 20 of its 32 bits from an adder and the other 12 from a register that is itself unordered learns <em>nothing</em>, and passes nothing on.</div>
+
+<h2>3. Lanes: consensus over partial placements</h2>
+
+<p><span class="smallcaps">Lanes</span> takes the same input as HAL, the anchors with their indices and the unknown pin groups. Its idea is to <strong>keep whatever part of an order is known, and let these parts meet</strong>. Every pin group carries a partial order of its bits, defined up to translation. Every one-to-one connection between two pin groups says that their orders agree up to one offset, and each bit takes the position that a majority of its neighbours propose.</p>
+
+<figure>
+  <div class="panels">
+
+    <div class="panel">
+      <div class="ptitle">(a) HAL: all or nothing</div>
+      <div class="row"><span class="lbl">A</span><span class="c k">0</span><span class="c k">1</span><span class="c k">2</span><span class="c k">3</span><span class="c e"></span><span class="c e"></span></div>
+      <div class="row"><span class="lbl">R</span><span class="c g">0</span><span class="c g">1</span><span class="c g">2</span><span class="c g">3</span><span class="c q">?</span><span class="c q">?</span></div>
+      <div class="row"><span class="lbl">S</span><span class="c q">?</span><span class="c q">?</span><span class="c g">0</span><span class="c g">1</span><span class="c g">2</span><span class="c g">3</span></div>
+      <div class="row"><span class="lbl">B</span><span class="c e"></span><span class="c e"></span><span class="c k">0</span><span class="c k">1</span><span class="c k">2</span><span class="c k">3</span></div>
+      <div class="pnote bad">R and S incomplete: rejected; each waits for the other.</div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">(b) Partial placements, round 1</div>
+      <div class="row"><span class="lbl">A</span><span class="c k">0</span><span class="c k">1</span><span class="c k">2</span><span class="c k">3</span><span class="c e"></span><span class="c e"></span></div>
+      <div class="row"><span class="lbl">R</span><span class="c n">0</span><span class="c n">1</span><span class="c n">2</span><span class="c n">3</span><span class="c e"></span><span class="c e"></span></div>
+      <div class="row"><span class="lbl">S</span><span class="c e"></span><span class="c e"></span><span class="c n">0</span><span class="c n">1</span><span class="c n">2</span><span class="c n">3</span></div>
+      <div class="row"><span class="lbl">B</span><span class="c e"></span><span class="c e"></span><span class="c k">0</span><span class="c k">1</span><span class="c k">2</span><span class="c k">3</span></div>
+      <div class="pnote">Partial placements of R and S, each up to translation.</div>
+    </div>
+
+    <div class="panel">
+      <div class="ptitle">(c) Round 2</div>
+      <div class="row"><span class="lbl">A</span><span class="c k">0</span><span class="c k">1</span><span class="c k">2</span><span class="c k">3</span><span class="c e"></span><span class="c e"></span></div>
+      <div class="row"><span class="lbl">R</span><span class="c">0</span><span class="c">1</span><span class="c">2</span><span class="c">3</span><span class="c n">4</span><span class="c n">5</span></div>
+      <div class="row"><span class="lbl">S</span><span class="c n">0</span><span class="c n">1</span><span class="c">2</span><span class="c">3</span><span class="c">4</span><span class="c">5</span></div>
+      <div class="row"><span class="lbl">B</span><span class="c e"></span><span class="c e"></span><span class="c k">0</span><span class="c k">1</span><span class="c k">2</span><span class="c k">3</span></div>
+      <div class="pnote">Overlap on bits 3 and 4 fixes the offset (<em>t</em> = 2): both complete.</div>
+    </div>
+
+  </div>
+  <div class="legend"><span class="lk">anchor index</span><span class="ln">coordinate set in this round</span></div>
+  <figcaption><strong>Figure 1.</strong> Two unknown registers R and S that copy each other bit for bit. Anchor A reaches four bits of R, anchor B four bits of S. (a) HAL accepts a register only when every bit has an index, so R and S wait for each other and neither is ever ordered: an unknown island. (b) Lanes keeps the four known bits of each register as a partial placement in its own frame. (c) The one-to-one edge between R and S proposes coordinates for all six bits; the two bits on which both placements are defined agree on one offset, and both registers become complete.</figcaption>
+</figure>
+
+<h3>3.1 Model</h3>
+
+<p>A <em>placement</em> of a pin group \(G\) is a partial injective map \(p_G\) from its nets to the integers, taken up to adding a constant. An <em>edge</em> \(e = (G, H, \pi)\) is a partial injection \(\pi\) from the nets of \(G\) to those of \(H\) with</p>
+
+<div class="eq">\[ p_G(u) = p_H(\pi(u)) + t_e \qquad \text{for all } u \in \mathrm{dom}(\pi), \tag{1} \]</div>
+
+<p>where the offset \(t_e\) is unknown. Anchors have fixed placements. A pin group is ordered once its placement is total.</p>
+
+<p><strong>Edges.</strong> The <em>support</em> of a net \(y\) is the set of leaves it reaches through combinational cells; leaves are the nets of pin groups, flip-flop outputs, outputs of opaque cells and primary inputs. Let \(S_y\) be the part of the support of \(y \in G\) inside pin group \(H\). If an element of \(H\) appears in exactly one row \(S_y\) and is its only such element, it is paired with \(y\) (bitwise logic, multiplexers, moves). If the rows are totally ordered by strict inclusion, each row is paired with the element it adds (carry chains, incrementers, shifters). Shared nets pair with themselves, and the <em>D</em> and <em>Q</em> pin groups of a register pair through their flip-flops. To keep a carry from blurring these relations, every row keeps only the leaves of \(H\) at the smallest combinational depth from \(y\) (<em>depth layers</em>).</p>
+
+<h3>3.2 Anchors from inside the registers</h3>
+
+<p>Translations alone cannot fix a direction: negating every placement and every offset satisfies Equation (1) again, so a set of registers linked only by translations is ordered at most up to reversal. The direction must come from an anchor. Besides those of module identification, two kinds are found inside the registers.</p>
+
+<p><strong>Counters.</strong> If the rows of a register's <em>D</em> pins inside its own <em>Q</em> pins form a strict inclusion chain that starts with a single element, and every <em>D</em> bit depends on its own <em>Q</em> bit, the register is an incrementer: the bit with the smallest support is bit 0. This fixes both the order and its direction.</p>
+
+<p><strong>Influence triangles.</strong> An edge gives a pairing but no direction. For an edge from \(G\) to \(H\) that pairs all nets of \(G\), we estimate on 1,024 random leaf assignments the probability \(I(y, x)\) that flipping \(x \in H\) flips \(y \in G\). Bit \(y'\) is below bit \(y\) if \(I(y, \pi(y')) - I(y', \pi(y)) > 0.15\), since a carry moves up and not down. If this relation is a linear order in which consecutive bits are related, \(G\) and \(H\) become anchors.</p>
+
+<h3>3.3 Propagation</h3>
+
+<p>In every round the placement of every unknown pin group is recomputed from its placed neighbours. The edge with the most proposals fixes the frame; every other edge gets the offset on which more than half of its overlapping proposals agree; each net takes the coordinate proposed by a strict majority, and coordinates claimed twice are dropped. If the placed coordinates already span the register's width, a hole is filled when only one net can take it. The rounds stop at a fixed point.</p>
+
+<p><strong>Stratified generalised edges.</strong> Some relations are not translations: a rotated word, an endian swap, a register assembled from pieces. A <em>generalised</em> edge explains its proposals by up to three pieces, each a translation, reflection or rotation modulo the source width, with at least three supporting pairs. Such edges also fit noise, so they act only where translations fail:</p>
+
+<ul>
+  <li><strong>Tier 1</strong> runs translation-only propagation to a fixed point and locks the groups it completes.</li>
+  <li><strong>Tier 2</strong> admits generalised edges, with every non-translation piece covering at least half of the group, for the remaining groups only.</li>
+</ul>
+
+<p>The tiers alternate until tier 2 adds nothing.</p>
+
+<h3>3.4 What the model adds over HAL</h3>
+
+<p>HAL and Lanes read the same structure. They differ in what state a pin group may be in and how often a decision is revisited.</p>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Aspect</th><th style="text-align:left">HAL</th><th style="text-align:left">Lanes</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Granularity</strong></td><td style="text-align:left;white-space:normal">Unknown or complete.</td><td style="text-align:left;white-space:normal">A coordinate per bit: a group that knows 20 of its 32 bits passes them on, and a group reached from two sides combines them.</td></tr>
+    <tr><td><strong>Revision</strong></td><td style="text-align:left;white-space:normal">Accepts a group once and for all; a group whose sources disagree is rejected.</td><td style="text-align:left;white-space:normal">Votes again in every round over all placed neighbours, so the right offset can win once enough neighbours are placed, and an early wrong proposal can be outvoted.</td></tr>
+    <tr><td><strong>Ambiguous evidence</strong></td><td style="text-align:left;white-space:normal">Reduction deletes an index offered to two nets, which also deletes the evidence of a carry that reaches every higher bit.</td><td style="text-align:left;white-space:normal">Depth layers keep the nearest leaf instead.</td></tr>
+    <tr><td><strong>Anchors</strong></td><td style="text-align:left;white-space:normal">Depends on anchors from outside the registers.</td><td style="text-align:left;white-space:normal">Counters and influence triangles give anchors where module identification finds nothing.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>Where HAL fails</h3>
+
+<p>On its authors' 14 netlists HAL leaves <strong>508 of 2,218</strong> pin groups unordered. The table attributes each to the first step at which an emulation of HAL's consensus fails, and shows how <span class="smallcaps">Lanes</span> (with depth layers) does on them.</p>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Reason in HAL</th><th>Groups</th><th>Lanes correct</th><th>Lanes wrong</th></tr></thead>
+  <tbody>
+    <tr><td>Inconsistent: all nets have candidates, none consistent</td><td>151</td><td>81</td><td>14</td></tr>
+    <tr><td>Unknown island: neighbours unordered themselves</td><td>104</td><td>73</td><td>5</td></tr>
+    <tr><td>Near miss: 1&ndash;4 nets without a candidate</td><td>78</td><td>25</td><td>15</td></tr>
+    <tr><td>Wiped: candidates removed by reduction</td><td>30</td><td>9</td><td>3</td></tr>
+    <tr><td>Anchor-starved: no ordered structure in reach</td><td>50</td><td>12</td><td>0</td></tr>
+    <tr><td>Other</td><td>95</td><td>33</td><td>7</td></tr>
+    <tr class="sep"><td><strong>All</strong></td><td><strong>508</strong></td><td><strong>233</strong></td><td><strong>44</strong></td></tr>
+  </tbody>
+</table>
+</div>
+
+<p>The largest classes are <em>inconsistent</em> groups, whose bits all have candidates that do not agree (151; 72 in the Lattice Canny filter, whose registers hold sums such as \(a + 2b + c\)), and <em>unknown islands</em>, registers whose only neighbours are unordered registers (53 of the 101 unordered groups of the Lattice <code>ibex</code> core). <span class="smallcaps">Lanes</span> orders 81 and 73 of them. The 12 groups without any ordered structure in reach are ordered by counter anchors.</p>
+
+<h2>4. Evaluation</h2>
+
+<h3>4.1 Setup</h3>
+
+<ul>
+  <li><strong>HAL's netlists</strong>: the 14 result netlists of Klix et al.'s artifact, 7 designs (three RISC-V cores, SHA-256, a Hilbert transformer, a 64-point FFT and a Canny edge detector) in Lattice and Xilinx versions, with 2,218 unknown pin groups and the authors' ground truth. Three anchor settings: <strong>A</strong>, the authors' anchors; <strong>B</strong>, without the top module's name-derived pin groups; <strong>P</strong>, RAM and DSP primitives only. Lanes was developed on four of these netlists.</li>
+  <li><strong>221 designs</strong>, synthesised with Yosys to Lattice iCE40 cells with RTL ground truth, grouped by DANA itself. Code and configurations were frozen before the run.</li>
+  <li><strong>DANA's netlists</strong>: the nine cores released with DANA, in Synopsys DC / LSI_10K and Vivado / UNISIM versions.</li>
+</ul>
+
+<p><strong>Reproduction and metric.</strong> HAL's plugin, run on the authors' netlists, orders the same share of groups as reported within 0.02 on 12 netlists (0.03 and 0.10 on the other two), at a precision of 0.94&ndash;1.00. In the released netlists the pins of the groups HAL ordered are stored in HAL's order, and net identifiers follow the original names, so we shuffle the pins of every unknown group before any method runs; HAL's result does not change (1,690 against 1,688 correct groups). Since the authors' figure is a precision over ordered groups, we report for every method the share of <em>all</em> unknown groups ordered correctly, and precision separately.</p>
+
+<h3>4.2 HAL's netlists</h3>
+
+<p>With the same structural evidence, propagation of partial placements is level with HAL (0.744 against 0.762); functional dependence from random simulation is worse (0.584), because deeply gated paths rarely flip. Depth layers and stratified tiers raise Lanes to <strong>0.823</strong> in A and <strong>0.817</strong> in B, against 0.762 and 0.736 for HAL. The gains are in the processors and the filter, where HAL's binary state fails: Lattice <code>ibex</code> 22 to 104 correct groups, the two <code>icicle</code> netlists 68 to 122, the two Canny netlists 554 to 618. The losses are Lattice SHA-256 (130 to 82), whose message schedule rotates words, and the two FFTs (3 and 13 groups). Precision is 1&ndash;3 points below HAL's.</p>
+
+<div class="bars">
+  <div class="bgroup">
+    <h4>A &mdash; the authors' anchors</h4>
+    <div class="bar"><span>HAL</span><div class="track"><div class="fill" style="width:76.2%"></div></div><span class="val">76.2%</span></div>
+    <div class="bar ours"><span>Lanes</span><div class="track"><div class="fill" style="width:82.3%"></div></div><span class="val">82.3%</span></div>
+  </div>
+  <div class="bgroup">
+    <h4>B &mdash; without top-module name-derived groups</h4>
+    <div class="bar"><span>HAL</span><div class="track"><div class="fill" style="width:73.6%"></div></div><span class="val">73.6%</span></div>
+    <div class="bar ours"><span>Lanes</span><div class="track"><div class="fill" style="width:81.7%"></div></div><span class="val">81.7%</span></div>
+  </div>
+  <div class="bgroup">
+    <h4>P &mdash; RAM and DSP primitives only</h4>
+    <div class="bar"><span>HAL</span><div class="track"><div class="fill" style="width:8.9%"></div></div><span class="val">8.9%</span></div>
+    <div class="bar ours"><span>Lanes</span><div class="track"><div class="fill" style="width:25.4%"></div></div><span class="val">25.4%</span></div>
+  </div>
+</div>
+
+<p>With memory primitives as the only anchors (P), HAL orders 8.9%. Counter anchors alone give Lanes 20.2%. Influence anchors raise the Lattice FFT from 14 to 94 groups and the Lattice Canny netlist from 11 to 93, and generalised edges recover the Lattice register file, which is spread over 4-bit RAM blocks; together they reach <strong>25.4% at a precision of 0.967</strong>. Depth layers, which help with arithmetic anchors, cost here (0.139 against 0.202). The Xilinx netlists stay almost empty in P for every method, because our export leaves <code>CARRY4</code> cells opaque.</p>
+
+<div class="tablewrap">
+<table>
+  <caption style="caption-side:top;text-align:left;font-size:0.82rem;color:var(--l-muted);padding-bottom:0.5rem"><strong>Table 2.</strong> HAL's 14 netlists, 2,218 unknown pin groups: share ordered correctly (precision). A: the authors' anchors; B: without name-derived top-module groups; P: RAM and DSP primitives only.</caption>
+  <thead><tr><th>Method</th><th>A</th><th>B</th><th>P</th></tr></thead>
+  <tbody>
+    <tr><td>HAL</td><td>0.762 <small>(0.988)</small></td><td>0.736 <small>(0.988)</small></td><td>0.089 <small>(0.943)</small></td></tr>
+    <tr><td>Register Aggregation rule</td><td>0.013 <small>(0.015)</small></td><td>0.013 <small>(0.015)</small></td><td>0.031 <small>(0.036)</small></td></tr>
+    <tr class="sep"><td>Lanes, functional dependence</td><td>0.584 <small>(0.956)</small></td><td>0.575 <small>(0.953)</small></td><td>0.071 <small>(0.873)</small></td></tr>
+    <tr><td>Lanes, structural</td><td>0.744 <small>(0.969)</small></td><td>0.739 <small>(0.974)</small></td><td>0.202 <small>(0.905)</small></td></tr>
+    <tr class="sub"><td>+ depth layers</td><td>0.793 <small>(0.965)</small></td><td>0.785 <small>(0.965)</small></td><td>0.139 <small>(0.764)</small></td></tr>
+    <tr class="sub"><td>+ depth layers + stratified</td><td class="best">0.823 <small>(0.958)</small></td><td class="best">0.817 <small>(0.956)</small></td><td>0.140 <small>(0.758)</small></td></tr>
+    <tr class="sub"><td>+ depth layers + influence anchors</td><td>0.793 <small>(0.965)</small></td><td>0.785 <small>(0.965)</small></td><td>0.223 <small>(0.847)</small></td></tr>
+    <tr class="sub"><td>+ depth layers + gen. edges, one tier</td><td>0.750 <small>(0.977)</small></td><td>0.742 <small>(0.977)</small></td><td>0.172 <small>(0.929)</small></td></tr>
+    <tr class="sub"><td>+ depth layers + infl. anchors + gen. edges</td><td>0.750 <small>(0.977)</small></td><td>0.742 <small>(0.977)</small></td><td class="best">0.254 <small>(0.967)</small></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>4.3 Frozen code on 221 designs</h3>
+
+<p>The 221 designs comprise 23 third-party cores (OpenCores and secworks AES and SHA-256, CORDIC, fixed-point arithmetic, PRESENT, SHA-1, ASCON, an Analog Devices FIR decimator, the slow <code>ibex</code> multiplier, and others), 34 Bambu compilations of eight DSP kernels, 162 generated folded datapaths, and two SHA-256 netlists. In setting A the anchors are the counters and additions found by HAL's module identification; in P there are none.</p>
+
+<p>With module-identification anchors Lanes is slightly above HAL and more precise. <strong>Without anchors HAL orders nothing, and Lanes orders 35.1% of all groups at a precision of 0.997</strong>, from counter and accumulator anchors. Most groups are in generated designs; on the 23 third-party cores every method orders less than 15%. A third of all groups are mixed by DANA, so on this benchmark grouping is the first limit.</p>
+
+<div class="tablewrap">
+<table>
+  <caption style="caption-side:top;text-align:left;font-size:0.82rem;color:var(--l-muted);padding-bottom:0.5rem"><strong>Table 3.</strong> 221 designs, 3,368 unknown groups, DANA's grouping, frozen code: share ordered correctly (precision). 1,156 groups mix several RTL registers, so no method can exceed 0.657.</caption>
+  <thead><tr><th>Method</th><th>A: MI anchors</th><th>P: no anchors</th></tr></thead>
+  <tbody>
+    <tr><td>HAL</td><td>0.454 <small>(0.947)</small></td><td>0</td></tr>
+    <tr><td>Lanes + depth layers</td><td>0.472 <small>(0.961)</small></td><td>0.351 <small>(0.997)</small></td></tr>
+    <tr><td>Lanes + depth layers + stratified</td><td class="best">0.474 <small>(0.961)</small></td><td>0.351 <small>(0.997)</small></td></tr>
+    <tr><td>Lanes + depth layers + infl. anchors + gen. edges</td><td>&ndash;</td><td class="best">0.397 <small>(0.988)</small></td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="tablewrap">
+<table>
+  <caption style="caption-side:top;text-align:left;font-size:0.82rem;color:var(--l-muted);padding-bottom:0.5rem">Correct groups by source. In P, the two numbers are depth layers / with influence anchors and generalised edges. MI: module identification.</caption>
+  <thead><tr><th>Source</th><th>Groups</th><th>A: HAL</th><th>A: Lanes</th><th>P: Lanes</th></tr></thead>
+  <tbody>
+    <tr><td>Third-party cores</td><td>540</td><td>63</td><td>78</td><td>35 / 47</td></tr>
+    <tr><td>Bambu HLS</td><td>438</td><td>132</td><td>143</td><td>24 / 89</td></tr>
+    <tr><td>Generated</td><td>2,264</td><td>1,334</td><td>1,368</td><td>1,122 / 1,201</td></tr>
+    <tr><td>SHA-256</td><td>126</td><td>0</td><td>0</td><td>0 / 0</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>4.4 DANA's netlists</h3>
+
+<p>DANA's release contains three processors (<code>edge</code>, <code>ibex</code>, <code>Open8</code>), five ciphers (tiny AES, DES, PRESENT, SHA-3, RSA) and OpenTitan, each for ASIC and FPGA. We group them by DANA and, separately, by the ground-truth registers, which we parse from flip-flop instance names.</p>
+
+<p>No netlist has an anchor: HAL's module identification does not support LSI_10K, and it verified no candidate on the Vivado netlists. HAL therefore orders nothing. Lanes orders registers where counters supply anchors: 136 of 166 groups of the ASIC <code>ibex</code> core with DANA's grouping, 25 of 42 of the FPGA <code>Open8</code> core with DANA's grouping. The cipher cores score zero for every method: their datapaths of XORs, bit permutations and table lookups contain no structure that fixes a position or a direction. Ground-truth groups are not always easier: the 64-bit performance counters of <code>ibex</code> are written as two 32-bit halves, which DANA separates and recognises as counters, while the merged ground-truth group is no counter.</p>
+
+<div class="tablewrap">
+<table>
+  <caption style="caption-side:top;text-align:left;font-size:0.82rem;color:var(--l-muted);padding-bottom:0.5rem"><strong>Table 4.</strong> DANA's netlists, 14 of 18 run; no anchors exist. Correct groups over all unknown groups (precision).</caption>
+  <thead><tr><th>Grouping</th><th>Netlists</th><th>Groups (mixed)</th><th>HAL</th><th>Lanes</th></tr></thead>
+  <tbody>
+    <tr><td>DANA</td><td>ASIC, 6</td><td>445 (118)</td><td>0</td><td class="best">0.315 <small>(0.986)</small></td></tr>
+    <tr><td>DANA</td><td>FPGA, 8</td><td>426 (121)</td><td>0</td><td>0</td></tr>
+    <tr><td>Ground truth</td><td>ASIC, 6</td><td>1,278 (10)</td><td>0</td><td>0.009 <small>(0.857)</small></td></tr>
+    <tr><td>Ground truth</td><td>FPGA, 8</td><td>569 (14)</td><td>0</td><td>0.051 <small>(1.000)</small></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>4.5 What did not help</h3>
+
+<ul>
+  <li>Functional instead of structural dependence (0.584 against 0.744 in A).</li>
+  <li>Pairing each net with its most influential source (Lattice <code>ibex</code> 64 against 103 groups).</li>
+  <li>Influence conditioned on fixed control nets (&minus;0.03).</li>
+  <li>Toggle rates as counter anchors (none found under random stimulus).</li>
+  <li>Generalised edges in one tier (&minus;0.04 in A: SHA-256 gains 48 groups, the Canny netlists lose 124).</li>
+  <li>A description-length tie-break between translations and generalised pieces, which repairs one netlist per setting and breaks another.</li>
+</ul>
+
+<p>No configuration is best both with and without arithmetic anchors.</p>
+
+<h2>5. Related work</h2>
+
+<p><strong>Order from carry chains.</strong> WordRev and Subramanyan et al. match bit slices of adders and aggregate them along the carry: the sum of slice <em>i</em> depends on the carry of slice <em>i</em>&minus;1, so the chain position of the slice a net enters is its index. Gascón et al. obtain the same mapping by matching word-level templates, and Narayanan et al. read it from the position on a chain of Xilinx <code>CARRY4</code> cells. These methods order nets that enter an arithmetic block directly and nothing else. Register Aggregation sorts a register by the dependences among its own bits, which orders shift registers and counters; its rule orders 1.3% of the groups of HAL's benchmark correctly (Table 2). None of these reports bit-order accuracy. In our method, carry chains are anchors, and propagation carries their orders to registers that are not adjacent to them.</p>
+
+<p><strong>Other work.</strong> DANA groups registers from dataflow and is the grouping step our evaluation starts from; loop rerolling and LLM-based recovery of RTL from netlists work at a higher level and consume word-level signals. Equation (1) is a unit constraint with an unknown offset, as in dimension types, where consistent constraints are solved exactly by unification, for instance with union&ndash;find. Netlist edges contain wrong pairs, so we vote instead, in the spirit of robust model fitting.</p>
+
+<h2>6. Limitations and conclusion</h2>
+
+<p><span class="smallcaps">Lanes</span> was developed on four of HAL's 14 netlists; the 221 designs were run with frozen code, but two thirds of their groups come from generated designs and all from one synthesis flow. With anchors it is 1&ndash;3 points less precise than HAL, and no single configuration is best both with and without arithmetic anchors. Registers holding sums of one source at several offsets, common in filters, remain the largest gap.</p>
+
+<p>HAL's bit-order propagation depends on arithmetic or port anchors and on registers that are reached completely from one side. Keeping partial placements and taking a majority over all neighbours removes the second dependence, and anchors from counters and Boolean influence weaken the first. On HAL's own netlists this raises the share of correctly ordered registers from 76.2% to 82.3%, and without arithmetic anchors Lanes orders registers where HAL orders few or none. Cipher datapaths without arithmetic, where no structure fixes a position or a direction, remain out of reach for every method we ran.</p>
+
+<h2>References</h2>
+
+<ol class="refs">
+  <li>N. Albartus, M. Hoffmann, S. Temme, L. Azriel, C. Paar. <em>DANA &ndash; universal dataflow analysis for gate-level netlist reverse engineering.</em> IACR TCHES, 2020(4):309&ndash;336.</li>
+  <li>A. Efe, R. B. Uludag, U. R. Karpuzcu. <em>Verified netlist-to-RTL recovery with LLM agents.</em> 2026.</li>
+  <li>M. A. Fischler, R. C. Bolles. <em>Random sample consensus.</em> CACM, 24(6):381&ndash;395, 1981.</li>
+  <li>F. Ferrandi et al. <em>Bambu: An open-source research framework for the high-level synthesis of complex applications.</em> DAC, 2021.</li>
+  <li>M. Fyrbiak et al. <em>HAL &ndash; the missing piece of the puzzle for hardware reverse engineering, trojan detection and insertion.</em> IEEE TDSC, 2019.</li>
+  <li>A. Gascón et al. <em>Template-based circuit understanding.</em> FMCAD, 2014.</li>
+  <li>S. Klix, N. Albartus, J. Speith, P. Staat, et al. <em>Stealing maggie's secrets &ndash; on the challenges of IP theft through FPGA reverse engineering.</em> ACM CCS, 2024.</li>
+  <li>A. Kennedy. <em>Dimension types.</em> ESOP, LNCS 788, 1994.</li>
+  <li>Z. Karadağ et al. <em>SoK: From silicon to netlist and beyond &ndash; two decades of hardware reverse engineering research.</em> IACR TCHES, 2026(4):116&ndash;155.</li>
+  <li>W. Li et al. <em>WordRev: Finding word-level structures in a sea of bit-level gates.</em> IEEE HOST, 2013.</li>
+  <li>R. V. Narayanan et al. <em>Reverse engineering word-level models from look-up table netlists.</em> ISQED, 2023. arXiv:2303.02762.</li>
+  <li>V. Rao, Z. D. Sisco. <em>Register aggregation for hardware decompilation.</em> 2024.</li>
+  <li>Z. D. Sisco, J. Balkind, T. Sherwood, B. Hardekopf. <em>Loop rerolling for hardware decompilation.</em> PACMPL (PLDI), 7:123:1&ndash;123:23, 2023.</li>
+  <li>P. Subramanyan et al. <em>Reverse engineering digital circuits using structural and functional analyses.</em> IEEE TETC, 2014.</li>
+  <li>R. E. Tarjan. <em>Efficiency of a good but not linear set union algorithm.</em> JACM, 22(2):215&ndash;225, 1975.</li>
+  <li>C. Wolf, J. Glaser, J. Kepler. <em>Yosys &ndash; a free Verilog synthesis suite.</em> Austrochip, 2013.</li>
+  <li>K. Xu, L. D. Franck, S. Pagliarini. <em>SoK: A review of IC logical reverse engineering techniques.</em> IACR TCHES, 2026(3):342&ndash;376.</li>
+</ol>
+
+</div>
