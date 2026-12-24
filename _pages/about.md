@@ -31,6 +31,17 @@ redirect_from:
       <h3>PSoufflé: Probabilistic Logic Inference for Program Analysis</h3>
       <p>Worked with Prof. Jingbo Wang at Purdue University on <a href="https://github.com/psouffle-lang/psouffle">PSoufflé</a>, a Soufflé-based system for scalable exact probabilistic inference in program analysis. The <a href="https://github.com/psouffle-lang">PSoufflé organization</a> hosts the project.</p>
     </article>
+    <article class="about__experience">
+      <div class="about__experience-meta">
+        <span><time datetime="2025-05">May 2025</time> – <time datetime="2026-08">Aug 2026</time></span>
+      </div>
+      <h3>Polyhedral Compiler Validation</h3>
+      <p>Contributed to an end-to-end validation pipeline for Pluto’s polyhedral loop transformations using PolCert’s formally verified validators. The project identified 5 confirmed miscompilations.</p>
+    </article>
+    <article class="about__experience">
+      <h3>PyTorch Helion: GPU Kernel Compiler</h3>
+      <p>Improved the autotuner’s compile-time heuristics, achieving over 2× geometric mean speedup on embedding lookups (H100 and B200) and 1.23× on small-batch reductions (H100). <a href="https://github.com/pytorch/helion/pulls?q=is%3Apr+state%3Aclosed+author%3Ajjjxia">Merged PRs</a>.</p>
+    </article>
   </section>
 
   <section class="about__section" aria-labelledby="publications-heading">
@@ -53,6 +64,17 @@ redirect_from:
           <a href="https://repositum.tuwien.at/handle/20.500.12708/230507"><i class="fas fa-file-pdf" aria-hidden="true"></i> Paper</a>
           <a href="https://zenodo.org/records/20091940"><i class="fas fa-cube" aria-hidden="true"></i> Artifact</a>
           <a href="https://github.com/psouffle-lang/psouffle"><i class="fab fa-github" aria-hidden="true"></i> Code</a>
+        </div>
+      </article>
+      <article class="about__publication">
+        <div class="about__publication-topline">
+          <span class="about__venue about__venue--review">Under review</span>
+          <span class="about__paper-type">Preprint</span>
+        </div>
+        <h3>End-to-End Verified Compilation for Polyhedral Loop Transformations</h3>
+        <p class="about__authors">Xuyang Li, Minghai Lu, Siyu Chen, <strong>Jiahao Xia</strong>, Weiyi Chen, and Jingbo Wang</p>
+        <div class="about__paper-links">
+          <a href="https://arxiv.org/abs/2612.08368"><i class="fas fa-file-pdf" aria-hidden="true"></i> arXiv</a>
         </div>
       </article>
     </div>
